@@ -4,7 +4,7 @@ import {
   Plus, Search, CheckCircle2, Clock, AlertTriangle, XCircle, Building2,
   MapPin, ExternalLink, Sparkles, TrendingUp, Users, FileText, Download,
   ChevronRight, Trash2, Edit3, Send, Layers, Table as TableIcon, Kanban,
-  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check
+  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check, X
 } from 'lucide-react';
 
 // ============================================================================
@@ -130,7 +130,6 @@ function extractJobDetails(rawText, rawLink) {
   const link = (rawLink || '').trim();
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
 
-  // Detect Company
   let company = '';
   const ptMatch = text.match(/(?:PT|CV|Yayasan|Kementerian|Bank|Assegaf|Firma)\s+[A-Z0-9][A-Za-z0-9\s.&()-]{2,45}/);
   if (ptMatch) {
@@ -146,7 +145,6 @@ function extractJobDetails(rawText, rawLink) {
     }
   }
 
-  // Detect Position
   let position = lines[0] && lines[0].length <= 65 ? lines[0] : '';
   const posMatch = text.match(/(?:Posisi|Position|Role|Lowongan)\s*[:\-]\s*([^\n]+)/i);
   if (posMatch) position = posMatch[1].trim();
@@ -155,16 +153,13 @@ function extractJobDetails(rawText, rawLink) {
     position = roleKw ? roleKw[0].trim() : 'Legal & Compliance Specialist';
   }
 
-  // Detect Location
   const cities = ['Jakarta Selatan', 'Jakarta Pusat', 'Jakarta Utara', 'Jakarta Barat', 'Jakarta Timur', 'Jakarta', 'Bandung', 'Surabaya', 'Tangerang', 'BSD', 'Bekasi', 'Bogor', 'Semarang', 'Yogyakarta', 'Medan', 'Makassar', 'Bali'];
   const location = cities.find(c => new RegExp(c, 'i').test(text)) || 'Jakarta';
 
-  // Detect Work System
   let workSystem = 'WFO';
   if (/hybrid/i.test(text)) workSystem = 'Hybrid';
   else if (/wfh|remote|work from home/i.test(text)) workSystem = 'WFH';
 
-  // Detect Source
   let source = 'Website Perusahaan';
   if (/linkedin/i.test(link + text)) source = 'LinkedIn';
   else if (/jobstreet/i.test(link + text)) source = 'JobStreet';
@@ -172,7 +167,6 @@ function extractJobDetails(rawText, rawLink) {
   else if (/kalibrr/i.test(link + text)) source = 'Kalibrr';
   else if (/sscasn|bumn/i.test(link + text)) source = 'Portal BUMN / SSCASN';
 
-  // Detect Sector & Company Type
   let sector = 'Hukum & Legal';
   if (/bank|finansial|fintech|keuangan|asuransi/i.test(text)) sector = 'Perbankan & Keuangan';
   else if (/energi|migas|tambang|pertamina/i.test(text)) sector = 'Energi & Pertambangan';
@@ -187,7 +181,6 @@ function extractJobDetails(rawText, rawLink) {
   else if (/startup|tech/i.test(text)) companyType = 'Startup';
   else if (/tbk|multinasional|global/i.test(text)) companyType = 'Multinasional';
 
-  // Detect Salary if mentioned
   let expectedSalary = 12000000;
   const salMatch = text.match(/(?:Rp\.?\s*)(\d{1,2})[.,](\d{3})[.,]000/i) || text.match(/(\d{1,2})\s*(?:juta|jt)/i);
   if (salMatch) {
@@ -196,7 +189,6 @@ function extractJobDetails(rawText, rawLink) {
       : Number(salMatch[1]) * 1000000;
   }
 
-  // Qualification Fit & Gap Analyzer
   const strengths = [];
   const gaps = [];
   if (/s1\s*hukum|ilmu hukum|bachelor.*law/i.test(text)) strengths.push('Pendidikan S1 Ilmu Hukum');
@@ -251,8 +243,9 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [sectorFilter, setSectorFilter] = useState('Semua');
   const [pipelineView, setPipelineView] = useState('table'); // 'table' | 'kanban'
+  const [selectedKpiKey, setSelectedKpiKey] = useState(null); // KPI Drill-down active key
 
-  // Persistent State in LocalStorage (Clean Key v2 - 0 Dummy Data)
+  // Persistent State in LocalStorage (Clean Key - 0 Dummy Data)
   const [applications, setApplications] = useState(() => {
     const saved = localStorage.getItem('cp_applications_clean_v1');
     return saved ? JSON.parse(saved) : INITIAL_APPLICATIONS;
@@ -379,37 +372,41 @@ export default function App() {
     });
   }, [enrichedApps, dataMode, statusFilter, sectorFilter, searchQuery]);
 
-  // Executive Dashboard KPIs
+  // Executive Dashboard KPIs + Drill-Down Lists
   const kpis = useMemo(() => {
     const totalPositions = filteredApps.length;
     const uniqueCompanies = new Set(filteredApps.map(a => a.company)).size;
-    const inProgress = filteredApps.filter(a => a.status === 'Sedang Diproses').length;
-    const waitingResp = filteredApps.filter(a => a.status === 'Terkirim / Menunggu Respons').length;
-    const offering = filteredApps.filter(a => a.status === 'Offering' || a.status === 'Diterima / Hired').length;
-    const hired = filteredApps.filter(a => a.status === 'Diterima / Hired').length;
-    const rejected = filteredApps.filter(a => a.status === 'Ditolak').length;
-    const withdrawn = filteredApps.filter(a => ['Mengundurkan Diri', 'Tidak Ada Respons / On Hold'].includes(a.status)).length;
+    const inProgressApps = filteredApps.filter(a => a.status === 'Sedang Diproses');
+    const waitingRespApps = filteredApps.filter(a => a.status === 'Terkirim / Menunggu Respons');
+    const offeringApps = filteredApps.filter(a => a.status === 'Offering' || a.status === 'Diterima / Hired');
+    const hiredApps = filteredApps.filter(a => a.status === 'Diterima / Hired');
+    const rejectedApps = filteredApps.filter(a => a.status === 'Ditolak');
+    const withdrawnApps = filteredApps.filter(a => ['Mengundurkan Diri', 'Tidak Ada Respons / On Hold'].includes(a.status));
 
     const appIdsSet = new Set(filteredApps.map(a => a.id));
-    const reachedInterview = filteredApps.filter(a =>
+    const reachedInterviewApps = filteredApps.filter(a =>
       ['HR Interview', 'User Interview', 'Panel Interview', 'Final Interview', 'Job Offering', 'Salary Negotiation', 'Contract Signing', 'Hired'].includes(a.currentStage) ||
       stages.some(s => s.appId === a.id && s.stage.includes('Interview'))
-    ).length;
+    );
 
-    const successRate = totalPositions ? ((hired / totalPositions) * 100).toFixed(1) : '0.0';
-    const interviewRate = totalPositions ? ((reachedInterview / totalPositions) * 100).toFixed(1) : '0.0';
-    const offeringRate = totalPositions ? ((offering / totalPositions) * 100).toFixed(1) : '0.0';
+    const successRate = totalPositions ? ((hiredApps.length / totalPositions) * 100).toFixed(1) : '0.0';
+    const interviewRate = totalPositions ? ((reachedInterviewApps.length / totalPositions) * 100).toFixed(1) : '0.0';
+    const offeringRate = totalPositions ? ((offeringApps.length / totalPositions) * 100).toFixed(1) : '0.0';
 
-    const respList = filteredApps.map(a => a.responseDays).filter(d => d !== null && d > 0);
-    const avgRespDays = respList.length ? (respList.reduce((acc, v) => acc + v, 0) / respList.length).toFixed(1) : '0.0';
+    const respondedApps = filteredApps.filter(a => a.responseDays !== null && a.responseDays >= 0);
+    const avgRespDays = respondedApps.length
+      ? (respondedApps.reduce((acc, v) => acc + v.responseDays, 0) / respondedApps.length).toFixed(1)
+      : '0.0';
 
-    const followUpCount = filteredApps.filter(a => a.needsFollowUp).length;
-    const upcoming7Days = schedules.filter(s => {
+    const followUpApps = filteredApps.filter(a => a.needsFollowUp);
+    const upcoming7Schedules = schedules.filter(s => {
       if (s.attendance === 'Hadir / Selesai' || s.attendance === 'Dibatalkan') return false;
       if (dataMode !== 'Semua' && !appIdsSet.has(s.appId)) return false;
       const diff = daysBetween(todayStr, s.date);
       return diff >= 0 && diff <= 7;
-    }).length;
+    });
+    const upcoming7AppIds = new Set(upcoming7Schedules.map(s => s.appId));
+    const upcoming7Apps = filteredApps.filter(a => upcoming7AppIds.has(a.id));
 
     const avgScore = totalPositions
       ? (filteredApps.reduce((acc, a) => acc + a.priorityScore, 0) / totalPositions).toFixed(1)
@@ -421,17 +418,39 @@ export default function App() {
       { label: 'Total Lamaran', count: totalPositions, color: 'bg-[#1B365D]' },
       { label: 'Lolos Administrasi', count: filteredApps.filter(a => !['Draft / Persiapan', 'Application Submitted', 'No Response / On Hold'].includes(a.currentStage)).length, color: 'bg-[#2C5282]' },
       { label: 'Tahap Tes', count: filteredApps.filter(a => ['Online Assessment', 'Written Test', 'Technical Test', 'Psychometric Test', 'English Test', 'HR Interview', 'User Interview', 'Panel Interview', 'Final Interview', 'Job Offering', 'Salary Negotiation', 'Hired'].includes(a.currentStage)).length, color: 'bg-blue-600' },
-      { label: 'Tahap Wawancara', count: reachedInterview, color: 'bg-teal-600' },
-      { label: 'Tahap Offering', count: offering, color: 'bg-emerald-600' },
-      { label: 'Diterima / Hired', count: hired, color: 'bg-emerald-700' },
+      { label: 'Tahap Wawancara', count: reachedInterviewApps.length, color: 'bg-teal-600' },
+      { label: 'Tahap Offering', count: offeringApps.length, color: 'bg-emerald-600' },
+      { label: 'Diterima / Hired', count: hiredApps.length, color: 'bg-emerald-700' },
+    ];
+
+    const cards = [
+      { key: 'companies', label: 'Total Perusahaan', val: uniqueCompanies, sub: 'Instansi unik', accent: 'border-t-[#1B365D]', list: filteredApps },
+      { key: 'positions', label: 'Total Posisi', val: totalPositions, sub: 'Total lamaran', accent: 'border-t-[#1B365D]', list: filteredApps },
+      { key: 'inProgress', label: 'Sedang Diproses', val: inProgressApps.length, sub: 'Seleksi aktif', accent: 'border-t-blue-600', color: 'text-blue-700', list: inProgressApps },
+      { key: 'waiting', label: 'Menunggu Respons', val: waitingRespApps.length, sub: 'Belum ada kabar', accent: 'border-t-amber-500', color: 'text-amber-700', list: waitingRespApps },
+      { key: 'offering', label: 'Mencapai Offering', val: offeringApps.length, sub: 'Offering & Hired', accent: 'border-t-emerald-600', color: 'text-emerald-700', list: offeringApps },
+      { key: 'hired', label: 'Diterima / Hired', val: hiredApps.length, sub: `Sukses ${successRate}%`, accent: 'border-t-emerald-700', color: 'text-emerald-800', list: hiredApps },
+      { key: 'rejected', label: 'Lamaran Ditolak', val: rejectedApps.length, sub: 'Tidak lolos', accent: 'border-t-rose-600', color: 'text-rose-700', list: rejectedApps },
+      { key: 'withdrawn', label: 'Tidak Dilanjutkan', val: withdrawnApps.length, sub: 'Withdrawn / Hold', accent: 'border-t-slate-500', color: 'text-slate-600', list: withdrawnApps },
+      { key: 'interview', label: 'Interview Rate', val: `${interviewRate}%`, sub: `${reachedInterviewApps.length} wawancara`, accent: 'border-t-[#2C5282]', list: reachedInterviewApps },
+      { key: 'response', label: 'Rata-rata Respons', val: `${avgRespDays} Hr`, sub: `${respondedApps.length} direspons`, accent: 'border-t-teal-600', list: respondedApps },
+      { key: 'upcoming7', label: 'Seleksi 7 Hari', val: upcoming7Schedules.length, sub: 'Agenda terdekat', accent: 'border-t-blue-600', color: 'text-blue-700', list: upcoming7Apps },
+      { key: 'followup', label: 'Perlu Follow-Up', val: followUpApps.length, sub: '>= 7 hari pasif', accent: 'border-t-amber-600', color: 'text-amber-700', list: followUpApps },
     ];
 
     return {
-      totalPositions, uniqueCompanies, inProgress, waitingResp, offering,
-      hired, rejected, withdrawn, successRate, interviewRate, offeringRate,
-      avgRespDays, followUpCount, upcoming7Days, avgScore, top5, funnel
+      totalPositions, uniqueCompanies, inProgress: inProgressApps.length, waitingResp: waitingRespApps.length,
+      offering: offeringApps.length, hired: hiredApps.length, rejected: rejectedApps.length,
+      withdrawn: withdrawnApps.length, successRate, interviewRate, offeringRate,
+      avgRespDays, followUpCount: followUpApps.length, upcoming7Days: upcoming7Schedules.length,
+      avgScore, top5, funnel, cards
     };
   }, [filteredApps, stages, schedules, dataMode, todayStr]);
+
+  const activeKpiCard = useMemo(() => {
+    if (!selectedKpiKey) return null;
+    return kpis.cards.find(c => c.key === selectedKpiKey) || null;
+  }, [selectedKpiKey, kpis.cards]);
 
   // Handlers
   const handleRunSmartExtract = () => {
@@ -552,7 +571,6 @@ export default function App() {
       company: targetApp.company,
       position: targetApp.position,
       ...newSchedForm,
-      appId: targetApp.id,
       attendance: 'Terjadwal'
     };
     setSchedules(prev => [item, ...prev]);
@@ -685,7 +703,7 @@ export default function App() {
             </span>
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Seluruh data contoh bawaan telah dikosongkan. Gunakan tombol hijau di atas untuk mulai mencatat lamaranmu.
+            Klik kartu statistik mana pun di Dashboard untuk melihat daftar perusahaan & lowongan di dalamnya.
           </p>
         </div>
       </aside>
@@ -753,36 +771,112 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">Executive Career Dashboard</h2>
-                  <p className="text-xs text-slate-500">Ringkasan kinerja rekrutmen, rasio konversi tahapan, dan prioritas peluang terbaik Anda</p>
+                  <p className="text-xs text-slate-500">Klik kartu statistik di bawah untuk langsung melihat daftar perusahaan, posisi, dan detail progresnya</p>
                 </div>
                 <span className="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 text-[#1B365D] border border-blue-200">
                   Mode Aktif: {dataMode} ({filteredApps.length} Lamaran)
                 </span>
               </div>
 
-              {/* 12 KPI CARDS GRID */}
+              {/* 12 INTERACTIVE CLICKABLE KPI CARDS GRID */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-                {[
-                  { label: 'Total Perusahaan', val: kpis.uniqueCompanies, sub: 'Instansi unik', accent: 'border-t-[#1B365D]' },
-                  { label: 'Total Posisi', val: kpis.totalPositions, sub: 'Total lamaran', accent: 'border-t-[#1B365D]' },
-                  { label: 'Sedang Diproses', val: kpis.inProgress, sub: 'Seleksi aktif', accent: 'border-t-blue-600', color: 'text-blue-700' },
-                  { label: 'Menunggu Respons', val: kpis.waitingResp, sub: 'Belum ada kabar', accent: 'border-t-amber-500', color: 'text-amber-700' },
-                  { label: 'Mencapai Offering', val: kpis.offering, sub: 'Offering & Hired', accent: 'border-t-emerald-600', color: 'text-emerald-700' },
-                  { label: 'Diterima / Hired', val: kpis.hired, sub: `Sukses ${kpis.successRate}%`, accent: 'border-t-emerald-700', color: 'text-emerald-800' },
-                  { label: 'Lamaran Ditolak', val: kpis.rejected, sub: 'Tidak lolos', accent: 'border-t-rose-600', color: 'text-rose-700' },
-                  { label: 'Tidak Dilanjutkan', val: kpis.withdrawn, sub: 'Withdrawn / Hold', accent: 'border-t-slate-500', color: 'text-slate-600' },
-                  { label: 'Interview Rate', val: `${kpis.interviewRate}%`, sub: 'Konversi wawancara', accent: 'border-t-[#2C5282]' },
-                  { label: 'Rata-rata Respons', val: `${kpis.avgRespDays} Hr`, sub: 'Kecepatan HR', accent: 'border-t-teal-600' },
-                  { label: 'Seleksi 7 Hari', val: kpis.upcoming7Days, sub: 'Agenda terdekat', accent: 'border-t-blue-600', color: 'text-blue-700' },
-                  { label: 'Perlu Follow-Up', val: kpis.followUpCount, sub: '>= 7 hari pasif', accent: 'border-t-amber-600', color: 'text-amber-700' },
-                ].map((card, i) => (
-                  <div key={i} className={`bg-white rounded-xl p-3.5 border border-slate-200 border-t-4 ${card.accent} shadow-sm`}>
-                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{card.label}</p>
-                    <p className={`text-2xl font-extrabold mt-1 ${card.color || 'text-slate-900'}`}>{card.val}</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">{card.sub}</p>
-                  </div>
-                ))}
+                {kpis.cards.map((card) => {
+                  const isSelected = selectedKpiKey === card.key;
+                  return (
+                    <button
+                      type="button"
+                      key={card.key}
+                      onClick={() => setSelectedKpiKey(isSelected ? null : card.key)}
+                      className={`text-left bg-white rounded-xl p-3.5 border border-t-4 ${card.accent} shadow-sm transition cursor-pointer hover:shadow-md hover:-translate-y-0.5 ${
+                        isSelected
+                          ? 'ring-2 ring-[#1B365D] border-[#1B365D] bg-blue-50/30'
+                          : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{card.label}</p>
+                        <ChevronRight className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isSelected ? 'rotate-90 text-[#1B365D]' : ''}`} />
+                      </div>
+                      <p className={`text-2xl font-extrabold mt-1 ${card.color || 'text-slate-900'}`}>{card.val}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-between">
+                        <span>{card.sub}</span>
+                        <span className="text-[10px] font-semibold text-[#1B365D]">Lihat</span>
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
+
+              {/* DRILL-DOWN PANEL KETIKA SALAH SATU KARTU KPI DIKLIK */}
+              {activeKpiCard && (
+                <div className="bg-white rounded-xl border-2 border-[#1B365D] shadow-md overflow-hidden animate-fadeIn">
+                  <div className="bg-[#1B365D] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-bold text-sm flex items-center gap-2">
+                        Daftar Detail: {activeKpiCard.label} ({activeKpiCard.list.length} Data)
+                      </h3>
+                      <p className="text-[11px] text-blue-200">
+                        Klik salah satu baris untuk membuka detail lengkap & riwayat 22 tahapan
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setSelectedKpiKey(null)}
+                      className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" /> Tutup Daftar
+                    </button>
+                  </div>
+
+                  {activeKpiCard.list.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      Belum ada data lamaran untuk kategori <strong>{activeKpiCard.label}</strong>.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-700 uppercase tracking-wider text-[11px] border-b border-slate-200">
+                            <th className="py-2.5 px-4">Perusahaan</th>
+                            <th className="py-2.5 px-4">Posisi</th>
+                            <th className="py-2.5 px-4">Lokasi & Sistem</th>
+                            <th className="py-2.5 px-4">Kanal Apply</th>
+                            <th className="py-2.5 px-4">Tahapan Saat Ini</th>
+                            <th className="py-2.5 px-4">Status</th>
+                            <th className="py-2.5 px-4 text-right">Est. Gaji</th>
+                            <th className="py-2.5 px-4 text-center">Skor</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {activeKpiCard.list.map((app) => (
+                            <tr
+                              key={app.id}
+                              onClick={() => setSelectedAppId(app.id)}
+                              className="hover:bg-blue-50/70 cursor-pointer transition"
+                            >
+                              <td className="py-3 px-4 font-bold text-slate-900">{app.company}</td>
+                              <td className="py-3 px-4 text-slate-700 font-medium">{app.position}</td>
+                              <td className="py-3 px-4 text-slate-600">{app.location} ({app.workSystem})</td>
+                              <td className="py-3 px-4 text-slate-600">{app.source}</td>
+                              <td className="py-3 px-4 font-semibold text-[#1B365D]">{app.currentStage}</td>
+                              <td className="py-3 px-4">
+                                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(app.status)}`}>
+                                  {app.status}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-right font-semibold text-slate-800">
+                                {formatIDR(app.offeredSalary || app.expectedSalary)}
+                              </td>
+                              <td className="py-3 px-4 text-center font-extrabold text-[#1B365D]">
+                                {app.priorityScore}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* FUNNEL & STATUS DISTRIBUTION */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
