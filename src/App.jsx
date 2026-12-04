@@ -4,7 +4,7 @@ import {
   Plus, Search, CheckCircle2, Clock, AlertTriangle, XCircle, Building2,
   MapPin, ExternalLink, Sparkles, TrendingUp, Users, FileText, Download,
   ChevronRight, Trash2, Edit3, Send, Layers, Table as TableIcon, Kanban,
-  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check, X
+  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check, X, Info
 } from 'lucide-react';
 
 // ============================================================================
@@ -123,43 +123,14 @@ const INITIAL_NETWORKING = [];
 const INITIAL_STAR_BANK = [];
 
 // ============================================================================
-// SMART JD / QUALIFICATION EXTRACTOR ENGINE
+// SMART JD / QUALIFICATION EXTRACTOR ENGINE (NO FAKE FALLBACKS)
 // ============================================================================
 function extractJobDetails(rawText, rawLink) {
   const text = (rawText || '').trim();
   const link = (rawLink || '').trim();
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
 
-  let company = '';
-  const ptMatch = text.match(/(?:PT|CV|Yayasan|Kementerian|Bank|Assegaf|Firma)\s+[A-Z0-9][A-Za-z0-9\s.&()-]{2,45}/);
-  if (ptMatch) {
-    company = ptMatch[0].split(/\n| - | – | \| /)[0].trim();
-  } else if (lines.length >= 2) {
-    company = lines[1].slice(0, 45);
-  } else if (link) {
-    try {
-      const host = new URL(link).hostname.replace('www.', '').split('.')[0];
-      company = host.charAt(0).toUpperCase() + host.slice(1);
-    } catch {
-      company = 'Perusahaan Baru';
-    }
-  }
-
-  let position = lines[0] && lines[0].length <= 65 ? lines[0] : '';
-  const posMatch = text.match(/(?:Posisi|Position|Role|Lowongan)\s*[:\-]\s*([^\n]+)/i);
-  if (posMatch) position = posMatch[1].trim();
-  if (!position) {
-    const roleKw = text.match(/(?:Senior|Junior)?\s*(?:Corporate\s+)?(?:Legal|Compliance|Contract|Counsel|Associate|Analis Hukum|Admin)[A-Za-z\s&/-]{0,35}/i);
-    position = roleKw ? roleKw[0].trim() : 'Legal & Compliance Specialist';
-  }
-
-  const cities = ['Jakarta Selatan', 'Jakarta Pusat', 'Jakarta Utara', 'Jakarta Barat', 'Jakarta Timur', 'Jakarta', 'Bandung', 'Surabaya', 'Tangerang', 'BSD', 'Bekasi', 'Bogor', 'Semarang', 'Yogyakarta', 'Medan', 'Makassar', 'Bali'];
-  const location = cities.find(c => new RegExp(c, 'i').test(text)) || 'Jakarta';
-
-  let workSystem = 'WFO';
-  if (/hybrid/i.test(text)) workSystem = 'Hybrid';
-  else if (/wfh|remote|work from home/i.test(text)) workSystem = 'WFH';
-
+  // Detect Source from URL or text
   let source = 'Website Perusahaan';
   if (/linkedin/i.test(link + text)) source = 'LinkedIn';
   else if (/jobstreet/i.test(link + text)) source = 'JobStreet';
@@ -167,6 +138,71 @@ function extractJobDetails(rawText, rawLink) {
   else if (/kalibrr/i.test(link + text)) source = 'Kalibrr';
   else if (/sscasn|bumn/i.test(link + text)) source = 'Portal BUMN / SSCASN';
 
+  // Try parsing readable slug from URL (e.g. /jobs/view/corporate-legal-at-pt-abc-12345)
+  let slugPosition = '';
+  let slugCompany = '';
+  if (link) {
+    try {
+      const urlObj = new URL(link);
+      const pathParts = urlObj.pathname.split('/').filter(Boolean);
+      const slugCandidate = pathParts.find(p => p.includes('-') && !['search-results', 'jobs', 'view'].includes(p.toLowerCase()));
+      if (slugCandidate) {
+        const cleaned = slugCandidate.replace(/-\d+$/, '').replace(/-/g, ' ');
+        const atSplit = cleaned.split(/\s+at\s+/i);
+        const toTitle = (str) => str.replace(/\b\w/g, c => c.toUpperCase()).trim();
+        if (atSplit.length >= 2) {
+          slugPosition = toTitle(atSplit[0]);
+          slugCompany = toTitle(atSplit[1]);
+        } else if (cleaned.length > 4) {
+          slugPosition = toTitle(cleaned);
+        }
+      }
+    } catch {
+      // Ignore invalid URL format
+    }
+  }
+
+  // If neither text nor readable URL slug exists, return warning without fabricating data
+  if (!text && !slugPosition && !slugCompany) {
+    return {
+      isEmptyExtraction: true,
+      warningMsg:
+        'Browser tidak dapat menyedot halaman LinkedIn secara otomatis hanya dari ID link. Silakan copy-paste judul posisi, nama perusahaan, dan kualifikasi dari halaman lowongan ke kotak teks di atas lalu klik Ekstrak Otomatis (atau isi manual di bawah).',
+      source,
+    };
+  }
+
+  // Detect Company (ONLY from text or readable URL slug — never from "linkedin.com" domain)
+  let company = slugCompany;
+  const compLabelMatch = text.match(/(?:Perusahaan|Company|Instansi)\s*[:\-]\s*([^\n]+)/i);
+  const ptMatch = text.match(/(?:PT|CV|Yayasan|Kementerian|Bank|Assegaf|Firma)\s+[A-Z0-9][A-Za-z0-9\s.&()-]{2,45}/);
+  if (compLabelMatch) {
+    company = compLabelMatch[1].trim();
+  } else if (ptMatch) {
+    company = ptMatch[0].split(/\n| - | – | \| /)[0].trim();
+  } else if (lines.length >= 2 && lines[1].length <= 55) {
+    company = lines[1];
+  }
+
+  // Detect Position (ONLY from text or readable URL slug — no hardcoded role fallback)
+  let position = slugPosition;
+  const posMatch = text.match(/(?:Posisi|Position|Role|Lowongan|Jabatan)\s*[:\-]\s*([^\n]+)/i);
+  if (posMatch) {
+    position = posMatch[1].trim();
+  } else if (lines[0] && lines[0].length <= 75) {
+    position = lines[0];
+  }
+
+  // Detect Location (only if mentioned, otherwise leave blank)
+  const cities = ['Jakarta Selatan', 'Jakarta Pusat', 'Jakarta Utara', 'Jakarta Barat', 'Jakarta Timur', 'Jakarta', 'Bandung', 'Surabaya', 'Tangerang', 'BSD', 'Bekasi', 'Bogor', 'Semarang', 'Yogyakarta', 'Medan', 'Makassar', 'Bali'];
+  const location = cities.find(c => new RegExp(c, 'i').test(text + ' ' + link)) || '';
+
+  // Detect Work System
+  let workSystem = 'WFO';
+  if (/hybrid/i.test(text)) workSystem = 'Hybrid';
+  else if (/wfh|remote|work from home/i.test(text)) workSystem = 'WFH';
+
+  // Detect Sector & Company Type
   let sector = 'Hukum & Legal';
   if (/bank|finansial|fintech|keuangan|asuransi/i.test(text)) sector = 'Perbankan & Keuangan';
   else if (/energi|migas|tambang|pertamina/i.test(text)) sector = 'Energi & Pertambangan';
@@ -181,35 +217,51 @@ function extractJobDetails(rawText, rawLink) {
   else if (/startup|tech/i.test(text)) companyType = 'Startup';
   else if (/tbk|multinasional|global/i.test(text)) companyType = 'Multinasional';
 
-  let expectedSalary = 12000000;
-  const salMatch = text.match(/(?:Rp\.?\s*)(\d{1,2})[.,](\d{3})[.,]000/i) || text.match(/(\d{1,2})\s*(?:juta|jt)/i);
+  // Detect Salary ONLY if explicitly written in text (default 0, never 12,000,000)
+  let expectedSalary = 0;
+  const salMatch =
+    text.match(/(?:Rp\.?\s*)(\d{1,2})[.,](\d{3})[.,]000/i) ||
+    text.match(/(?:IDR\s*)(\d{1,2})[.,](\d{3})[.,]000/i) ||
+    text.match(/(\d{1,2}(?:[.,]\d)?)\s*(?:juta|jt)\b/i);
   if (salMatch) {
-    expectedSalary = salMatch[2]
-      ? Number(`${salMatch[1]}${salMatch[2]}000`)
-      : Number(salMatch[1]) * 1000000;
+    if (salMatch[2]) {
+      expectedSalary = Number(`${salMatch[1]}${salMatch[2]}000`);
+    } else {
+      expectedSalary = Math.round(Number(salMatch[1].replace(',', '.')) * 1000000);
+    }
   }
 
+  // Qualification Fit & Gap Analyzer (only runs when JD text is provided)
+  let fitAnalysis = '';
+  let qualSummary = '';
   const strengths = [];
   const gaps = [];
-  if (/s1\s*hukum|ilmu hukum|bachelor.*law/i.test(text)) strengths.push('Pendidikan S1 Ilmu Hukum');
-  if (/pkpa|upa|advokat|peradi/i.test(text)) strengths.push('Sertifikasi PKPA / UPA');
-  if (/contract|kontrak|perjanjian|drafting|redlin/i.test(text)) strengths.push('Contract Drafting & Review');
-  if (/compliance|kepatuhan|gcg|pdp|regulasi/i.test(text)) strengths.push('Compliance & Regulasi');
-  if (/inggris|english|toefl|ielts/i.test(text)) strengths.push('Legal English');
 
-  if (/migas|psc|pertambangan/i.test(text)) gaps.push('Perdalam regulasi teknis sektor energi/migas');
-  if (/pasar modal|ipo|ojk/i.test(text)) gaps.push('Siapkan contoh penanganan keterbukaan informasi OJK');
-  if (/5\s*tahun|5\+\s*years|manager/i.test(text)) gaps.push('Persyaratan tahun pengalaman cukup senior');
+  if (text) {
+    if (/s1\s*hukum|ilmu hukum|bachelor.*law/i.test(text)) strengths.push('Pendidikan S1 Ilmu Hukum');
+    if (/pkpa|upa|advokat|peradi/i.test(text)) strengths.push('Sertifikasi PKPA / UPA');
+    if (/contract|kontrak|perjanjian|drafting|redlin/i.test(text)) strengths.push('Contract Drafting & Review');
+    if (/compliance|kepatuhan|gcg|pdp|regulasi/i.test(text)) strengths.push('Compliance & Regulasi');
+    if (/inggris|english|toefl|ielts/i.test(text)) strengths.push('Legal English');
 
-  const matchPct = Math.min(96, 76 + strengths.length * 4 - gaps.length * 4);
-  const fitAnalysis = `Cocok ${matchPct}%: ${
-    strengths.length ? 'Kuat pada ' + strengths.join(', ') + '. ' : 'Kualifikasi umum selaras. '
-  }${gaps.length ? 'Catatan gap: ' + gaps.join('; ') + '.' : 'Tidak ada gap kritikal terdeteksi.'}`;
+    if (/migas|psc|pertambangan/i.test(text)) gaps.push('Perdalam regulasi teknis sektor energi/migas');
+    if (/pasar modal|ipo|ojk/i.test(text)) gaps.push('Siapkan contoh penanganan keterbukaan informasi OJK');
+    if (/5\s*tahun|5\+\s*years|manager/i.test(text)) gaps.push('Persyaratan tahun pengalaman cukup senior');
 
-  const qualSummary = lines.slice(1, 5).join(' • ').slice(0, 220) || 'S1 Hukum, Contract Drafting, Legal Compliance & Komunikasi Bisnis.';
+    const matchPct = Math.min(96, 75 + strengths.length * 4 - gaps.length * 4);
+    fitAnalysis = `Cocok ${matchPct}%: ${
+      strengths.length ? 'Kuat pada ' + strengths.join(', ') + '. ' : 'Kualifikasi umum selaras. '
+    }${gaps.length ? 'Catatan gap: ' + gaps.join('; ') + '.' : 'Tidak ada gap kritikal terdeteksi.'}`;
+
+    qualSummary = lines.slice(1, 5).join(' • ').slice(0, 220);
+  }
 
   return {
-    company: company || 'Perusahaan Target',
+    isEmptyExtraction: false,
+    warningMsg: !text
+      ? 'Judul posisi/perusahaan berhasil dibaca dari link URL. Tempelkan juga teks kualifikasi lowongan agar analisis kecocokan otomatis berjalan.'
+      : '',
+    company,
     position,
     location,
     workSystem,
@@ -220,13 +272,13 @@ function extractJobDetails(rawText, rawLink) {
     qualifications: qualSummary,
     fitAnalysis,
     scores: {
-      edu: /hukum/i.test(text) ? 92 : 84,
-      exp: Math.max(72, matchPct - 4),
-      comp: expectedSalary >= 12000000 ? 88 : 78,
-      stab: companyType === 'BUMN' || companyType === 'Kementerian' ? 94 : 82,
-      car: 86,
-      goal: 86,
-      loc: workSystem === 'Hybrid' ? 90 : 78,
+      edu: /hukum/i.test(text) ? 92 : 80,
+      exp: strengths.length ? Math.min(95, 78 + strengths.length * 4) : 80,
+      comp: expectedSalary >= 12000000 ? 88 : 80,
+      stab: companyType === 'BUMN' || companyType === 'Kementerian' ? 94 : 80,
+      car: 80,
+      goal: 80,
+      loc: workSystem === 'Hybrid' ? 88 : 80,
     }
   };
 }
@@ -243,7 +295,7 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [sectorFilter, setSectorFilter] = useState('Semua');
   const [pipelineView, setPipelineView] = useState('table'); // 'table' | 'kanban'
-  const [selectedKpiKey, setSelectedKpiKey] = useState(null); // KPI Drill-down active key
+  const [selectedKpiKey, setSelectedKpiKey] = useState(null);
 
   // Persistent State in LocalStorage (Clean Key - 0 Dummy Data)
   const [applications, setApplications] = useState(() => {
@@ -280,9 +332,10 @@ export default function App() {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [selectedAppId, setSelectedAppId] = useState(null);
 
-  // Quick-Add Form State
+  // Quick-Add Form State (Clean defaults — no pre-filled fake company/role/salary)
   const [qaRawText, setQaRawText] = useState('');
   const [qaLink, setQaLink] = useState('');
+  const [qaNotice, setQaNotice] = useState('');
   const [qaForm, setQaForm] = useState({
     dataType: 'Aktual',
     appliedDate: todayStr,
@@ -291,16 +344,16 @@ export default function App() {
     sector: 'Hukum & Legal',
     position: '',
     division: 'Legal & Compliance',
-    location: 'Jakarta Selatan',
-    workSystem: 'Hybrid',
+    location: '',
+    workSystem: 'WFO',
     source: 'LinkedIn',
     status: 'Terkirim / Menunggu Respons',
     currentStage: 'Application Submitted',
-    expectedSalary: 12000000,
+    expectedSalary: 0,
     qualifications: '',
     fitAnalysis: '',
     notes: '',
-    scores: { edu: 90, exp: 84, comp: 85, stab: 85, car: 85, goal: 85, loc: 85 }
+    scores: { edu: 80, exp: 80, comp: 80, stab: 80, car: 80, goal: 80, loc: 80 }
   });
 
   // New Stage Form inside Drawer
@@ -365,7 +418,7 @@ export default function App() {
           app.company.toLowerCase().includes(q) ||
           app.position.toLowerCase().includes(q) ||
           app.id.toLowerCase().includes(q) ||
-          app.location.toLowerCase().includes(q);
+          (app.location || '').toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
@@ -454,10 +507,21 @@ export default function App() {
 
   // Handlers
   const handleRunSmartExtract = () => {
-    const extracted = extractJobDetails(qaRawText, qaLink);
+    const result = extractJobDetails(qaRawText, qaLink);
+    setQaNotice(result.warningMsg || '');
+
+    if (result.isEmptyExtraction) {
+      setQaForm(prev => ({
+        ...prev,
+        source: result.source || prev.source,
+      }));
+      return;
+    }
+
+    const { isEmptyExtraction, warningMsg, ...fields } = result;
     setQaForm(prev => ({
       ...prev,
-      ...extracted,
+      ...fields,
     }));
   };
 
@@ -465,8 +529,35 @@ export default function App() {
     const sample = `Senior Corporate Legal Counsel\nPT Mandiri Sekuritas\nLokasi: Jakarta Selatan (Hybrid 3:2)\nKualifikasi:\n- Pendidikan minimal S1 Ilmu Hukum dari universitas terkemuka, memiliki sertifikat PKPA / UPA menjadi nilai tambah.\n- Pengalaman minimal 2 tahun di bidang Corporate Legal, Contract Drafting, atau Pasar Modal OJK.\n- Fasih berbahasa Inggris (lisan & tulisan) untuk review perjanjian komersial.\n- Estimasi kompensasi Rp 14.500.000 per bulan + bonus kinerja.`;
     setQaRawText(sample);
     setQaLink('https://careers.mandirisekuritas.co.id/corporate-legal');
-    const extracted = extractJobDetails(sample, 'https://careers.mandirisekuritas.co.id/corporate-legal');
-    setQaForm(prev => ({ ...prev, ...extracted }));
+    const result = extractJobDetails(sample, 'https://careers.mandirisekuritas.co.id/corporate-legal');
+    setQaNotice(result.warningMsg || '');
+    const { isEmptyExtraction, warningMsg, ...fields } = result;
+    setQaForm(prev => ({ ...prev, ...fields }));
+  };
+
+  const resetQuickAddForm = () => {
+    setQaRawText('');
+    setQaLink('');
+    setQaNotice('');
+    setQaForm({
+      dataType: 'Aktual',
+      appliedDate: todayStr,
+      company: '',
+      companyType: 'Swasta Nasional',
+      sector: 'Hukum & Legal',
+      position: '',
+      division: 'Legal & Compliance',
+      location: '',
+      workSystem: 'WFO',
+      source: 'LinkedIn',
+      status: 'Terkirim / Menunggu Respons',
+      currentStage: 'Application Submitted',
+      expectedSalary: 0,
+      qualifications: '',
+      fitAnalysis: '',
+      notes: '',
+      scores: { edu: 80, exp: 80, comp: 80, stab: 80, car: 80, goal: 80, loc: 80 }
+    });
   };
 
   const handleSaveNewApplication = (e) => {
@@ -479,7 +570,8 @@ export default function App() {
     const newApp = {
       ...qaForm,
       id: newId,
-      jobLink: qaLink || 'https://linkedin.com/jobs',
+      location: qaForm.location || 'Indonesia',
+      jobLink: qaLink || '',
       lastUpdate: qaForm.appliedDate,
       responseDate: '',
       finalResult: 'Menunggu',
@@ -488,7 +580,7 @@ export default function App() {
       varAllowance: 0,
       annualBonus: 0,
       thr: 0,
-      livingCost: qaForm.location.includes('Bandung') ? 4200000 : qaForm.location.includes('Surabaya') ? 4000000 : 5800000,
+      livingCost: (qaForm.location || '').includes('Bandung') ? 4200000 : (qaForm.location || '').includes('Surabaya') ? 4000000 : 5800000,
       nonCashScore: 85,
       bpjs: 'Kes & TK Ditanggung Penuh',
       insurance: 'Asuransi Kesehatan Korporasi',
@@ -512,13 +604,12 @@ export default function App() {
         media: newApp.source,
         status: 'Selesai',
         result: 'Menunggu',
-        notes: 'Lamaran dicatat melalui Quick-Add Smart Extractor.'
+        notes: 'Lamaran dicatat ke CareerPulse ATS.'
       },
       ...prev
     ]);
     setShowQuickAdd(false);
-    setQaRawText('');
-    setQaLink('');
+    resetQuickAddForm();
     if (qaForm.dataType === 'Aktual' && dataMode === 'Contoh (Dummy)') {
       setDataMode('Semua');
     }
@@ -655,7 +746,10 @@ export default function App() {
           </div>
 
           <button
-            onClick={() => setShowQuickAdd(true)}
+            onClick={() => {
+              resetQuickAddForm();
+              setShowQuickAdd(true);
+            }}
             className="mt-4 w-full py-2.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -809,7 +903,7 @@ export default function App() {
 
               {/* DRILL-DOWN PANEL KETIKA SALAH SATU KARTU KPI DIKLIK */}
               {activeKpiCard && (
-                <div className="bg-white rounded-xl border-2 border-[#1B365D] shadow-md overflow-hidden animate-fadeIn">
+                <div className="bg-white rounded-xl border-2 border-[#1B365D] shadow-md overflow-hidden">
                   <div className="bg-[#1B365D] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-bold text-sm flex items-center gap-2">
@@ -1613,7 +1707,7 @@ export default function App() {
                   <Sparkles className="w-4 h-4 text-emerald-300" />
                   Quick-Add Lamaran & Smart Qualification Extractor
                 </h3>
-                <p className="text-xs text-slate-300">Tempel teks kualifikasi atau tautan lowongan untuk pengisian otomatis</p>
+                <p className="text-xs text-slate-300">Copy-paste teks kualifikasi lowongan dari LinkedIn/JobStreet agar diekstrak otomatis</p>
               </div>
               <button onClick={() => setShowQuickAdd(false)} className="text-slate-300 hover:text-white text-lg font-bold">✕</button>
             </div>
@@ -1650,6 +1744,13 @@ export default function App() {
                     <Sparkles className="w-3.5 h-3.5" /> Ekstrak Otomatis
                   </button>
                 </div>
+
+                {qaNotice && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex items-start gap-2">
+                    <Info className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                    <span>{qaNotice}</span>
+                  </div>
+                )}
               </div>
 
               {/* Step 2: Review & Save */}
@@ -1695,7 +1796,7 @@ export default function App() {
                       type="text"
                       value={qaForm.company}
                       onChange={e => setQaForm({ ...qaForm, company: e.target.value })}
-                      placeholder="PT ..."
+                      placeholder="Masukkan nama perusahaan..."
                       className="w-full border border-slate-300 rounded-lg p-2 font-bold"
                     />
                   </div>
@@ -1706,7 +1807,7 @@ export default function App() {
                       type="text"
                       value={qaForm.position}
                       onChange={e => setQaForm({ ...qaForm, position: e.target.value })}
-                      placeholder="Corporate Legal Specialist"
+                      placeholder="Masukkan judul posisi..."
                       className="w-full border border-slate-300 rounded-lg p-2 font-bold"
                     />
                   </div>
@@ -1730,6 +1831,7 @@ export default function App() {
                         type="text"
                         value={qaForm.location}
                         onChange={e => setQaForm({ ...qaForm, location: e.target.value })}
+                        placeholder="Kota"
                         className="w-2/3 border border-slate-300 rounded-lg p-2"
                       />
                       <select
@@ -1747,8 +1849,10 @@ export default function App() {
                     <label className="block font-semibold text-slate-600 mb-1">Ekspektasi Gaji (Rp/Bln)</label>
                     <input
                       type="number"
+                      min={0}
                       value={qaForm.expectedSalary}
                       onChange={e => setQaForm({ ...qaForm, expectedSalary: Number(e.target.value) })}
+                      placeholder="0"
                       className="w-full border border-slate-300 rounded-lg p-2 text-right font-semibold"
                     />
                   </div>
