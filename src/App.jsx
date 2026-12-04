@@ -4,7 +4,7 @@ import {
   Plus, Search, CheckCircle2, Clock, AlertTriangle, XCircle, Building2,
   MapPin, ExternalLink, Sparkles, TrendingUp, Users, FileText, Download,
   ChevronRight, Trash2, Edit3, Send, Layers, Table as TableIcon, Kanban,
-  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check, X, Info
+  Filter, Star, BookOpen, ShieldCheck, ArrowUpRight, Copy, Check, X, Info, Globe
 } from 'lucide-react';
 
 // ============================================================================
@@ -34,6 +34,21 @@ const STATUS_OPTIONS = [
   'Draft / Persiapan', 'Terkirim / Menunggu Respons', 'Sedang Diproses',
   'Offering', 'Diterima / Hired', 'Ditolak', 'Mengundurkan Diri',
   'Tidak Ada Respons / On Hold'
+];
+
+const SOURCE_OPTIONS = [
+  'LinkedIn',
+  'JobStreet',
+  'Email Langsung',
+  'Website Karir Perusahaan',
+  'Glints',
+  'Kalibrr',
+  'Portal BUMN / SSCASN',
+  'Referral / Kenalan',
+  'WhatsApp HR',
+  'Instagram / Media Sosial',
+  'Job Fair / Walk-in',
+  'Lainnya'
 ];
 
 const SECTORS = [
@@ -99,6 +114,25 @@ const getStatusBadge = (status) => {
   }
 };
 
+const getSourceBadge = (source) => {
+  switch (source) {
+    case 'LinkedIn':
+      return 'bg-sky-100 text-sky-800 border-sky-200';
+    case 'JobStreet':
+      return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+    case 'Email Langsung':
+      return 'bg-purple-100 text-purple-800 border-purple-200';
+    case 'Glints':
+      return 'bg-cyan-100 text-cyan-800 border-cyan-200';
+    case 'Portal BUMN / SSCASN':
+      return 'bg-red-100 text-red-800 border-red-200';
+    case 'Referral / Kenalan':
+      return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-300';
+  }
+};
+
 const formatIDR = (num) => {
   const n = Number(num || 0);
   if (!n) return '-';
@@ -125,18 +159,27 @@ const INITIAL_STAR_BANK = [];
 // ============================================================================
 // SMART JD / QUALIFICATION EXTRACTOR ENGINE (NO FAKE FALLBACKS)
 // ============================================================================
+function detectSourceFromInput(text, link) {
+  const combined = `${link} ${text}`;
+  if (/linkedin/i.test(combined)) return 'LinkedIn';
+  if (/jobstreet/i.test(combined)) return 'JobStreet';
+  if (/glints/i.test(combined)) return 'Glints';
+  if (/kalibrr/i.test(combined)) return 'Kalibrr';
+  if (/sscasn|bumn|rekrutmenbersama/i.test(combined)) return 'Portal BUMN / SSCASN';
+  if (/mailto:|kirim\s*cv\s*ke\s*email|@[\w.-]+\.[a-z]{2,}/i.test(combined)) return 'Email Langsung';
+  if (/wa\.me|whatsapp|08\d{8,11}/i.test(combined)) return 'WhatsApp HR';
+  if (/instagram\.com|ig\s*story/i.test(combined)) return 'Instagram / Media Sosial';
+  if (/referral|direkomendasikan|kenalan/i.test(combined)) return 'Referral / Kenalan';
+  if (link) return 'Website Karir Perusahaan';
+  return '';
+}
+
 function extractJobDetails(rawText, rawLink) {
   const text = (rawText || '').trim();
   const link = (rawLink || '').trim();
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
 
-  // Detect Source from URL or text
-  let source = 'Website Perusahaan';
-  if (/linkedin/i.test(link + text)) source = 'LinkedIn';
-  else if (/jobstreet/i.test(link + text)) source = 'JobStreet';
-  else if (/glints/i.test(link + text)) source = 'Glints';
-  else if (/kalibrr/i.test(link + text)) source = 'Kalibrr';
-  else if (/sscasn|bumn/i.test(link + text)) source = 'Portal BUMN / SSCASN';
+  const detectedSource = detectSourceFromInput(text, link) || 'LinkedIn';
 
   // Try parsing readable slug from URL (e.g. /jobs/view/corporate-legal-at-pt-abc-12345)
   let slugPosition = '';
@@ -167,12 +210,12 @@ function extractJobDetails(rawText, rawLink) {
     return {
       isEmptyExtraction: true,
       warningMsg:
-        'Browser tidak dapat menyedot halaman LinkedIn secara otomatis hanya dari ID link. Silakan copy-paste judul posisi, nama perusahaan, dan kualifikasi dari halaman lowongan ke kotak teks di atas lalu klik Ekstrak Otomatis (atau isi manual di bawah).',
-      source,
+        `Kanal otomatis terdeteksi sebagai "${detectedSource}". Namun browser tidak bisa membaca isi halaman link secara langsung. Silakan copy-paste teks lowongan ke kotak di atas atau langsung ketik Nama Perusahaan & Posisi di bawah.`,
+      source: detectedSource,
     };
   }
 
-  // Detect Company (ONLY from text or readable URL slug — never from "linkedin.com" domain)
+  // Detect Company (ONLY from text or readable URL slug)
   let company = slugCompany;
   const compLabelMatch = text.match(/(?:Perusahaan|Company|Instansi)\s*[:\-]\s*([^\n]+)/i);
   const ptMatch = text.match(/(?:PT|CV|Yayasan|Kementerian|Bank|Assegaf|Firma)\s+[A-Z0-9][A-Za-z0-9\s.&()-]{2,45}/);
@@ -184,7 +227,7 @@ function extractJobDetails(rawText, rawLink) {
     company = lines[1];
   }
 
-  // Detect Position (ONLY from text or readable URL slug — no hardcoded role fallback)
+  // Detect Position (ONLY from text or readable URL slug)
   let position = slugPosition;
   const posMatch = text.match(/(?:Posisi|Position|Role|Lowongan|Jabatan)\s*[:\-]\s*([^\n]+)/i);
   if (posMatch) {
@@ -193,7 +236,7 @@ function extractJobDetails(rawText, rawLink) {
     position = lines[0];
   }
 
-  // Detect Location (only if mentioned, otherwise leave blank)
+  // Detect Location
   const cities = ['Jakarta Selatan', 'Jakarta Pusat', 'Jakarta Utara', 'Jakarta Barat', 'Jakarta Timur', 'Jakarta', 'Bandung', 'Surabaya', 'Tangerang', 'BSD', 'Bekasi', 'Bogor', 'Semarang', 'Yogyakarta', 'Medan', 'Makassar', 'Bali'];
   const location = cities.find(c => new RegExp(c, 'i').test(text + ' ' + link)) || '';
 
@@ -217,7 +260,7 @@ function extractJobDetails(rawText, rawLink) {
   else if (/startup|tech/i.test(text)) companyType = 'Startup';
   else if (/tbk|multinasional|global/i.test(text)) companyType = 'Multinasional';
 
-  // Detect Salary ONLY if explicitly written in text (default 0, never 12,000,000)
+  // Detect Salary ONLY if explicitly written in text
   let expectedSalary = 0;
   const salMatch =
     text.match(/(?:Rp\.?\s*)(\d{1,2})[.,](\d{3})[.,]000/i) ||
@@ -231,7 +274,6 @@ function extractJobDetails(rawText, rawLink) {
     }
   }
 
-  // Qualification Fit & Gap Analyzer (only runs when JD text is provided)
   let fitAnalysis = '';
   let qualSummary = '';
   const strengths = [];
@@ -259,13 +301,13 @@ function extractJobDetails(rawText, rawLink) {
   return {
     isEmptyExtraction: false,
     warningMsg: !text
-      ? 'Judul posisi/perusahaan berhasil dibaca dari link URL. Tempelkan juga teks kualifikasi lowongan agar analisis kecocokan otomatis berjalan.'
+      ? `Kanal terdeteksi: ${detectedSource}. Judul posisi/perusahaan berhasil dibaca dari link URL.`
       : '',
     company,
     position,
     location,
     workSystem,
-    source,
+    source: detectedSource,
     sector,
     companyType,
     expectedSalary,
@@ -294,6 +336,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [sectorFilter, setSectorFilter] = useState('Semua');
+  const [sourceFilter, setSourceFilter] = useState('Semua'); // NEW: Filter berdasarkan Kanal Apply
   const [pipelineView, setPipelineView] = useState('table'); // 'table' | 'kanban'
   const [selectedKpiKey, setSelectedKpiKey] = useState(null);
 
@@ -332,7 +375,7 @@ export default function App() {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [selectedAppId, setSelectedAppId] = useState(null);
 
-  // Quick-Add Form State (Clean defaults — no pre-filled fake company/role/salary)
+  // Quick-Add Form State
   const [qaRawText, setQaRawText] = useState('');
   const [qaLink, setQaLink] = useState('');
   const [qaNotice, setQaNotice] = useState('');
@@ -412,18 +455,20 @@ export default function App() {
       if (dataMode !== 'Semua' && app.dataType !== dataMode) return false;
       if (statusFilter !== 'Semua' && app.status !== statusFilter) return false;
       if (sectorFilter !== 'Semua' && app.sector !== sectorFilter) return false;
+      if (sourceFilter !== 'Semua' && app.source !== sourceFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const match =
           app.company.toLowerCase().includes(q) ||
           app.position.toLowerCase().includes(q) ||
           app.id.toLowerCase().includes(q) ||
+          (app.source || '').toLowerCase().includes(q) ||
           (app.location || '').toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
     });
-  }, [enrichedApps, dataMode, statusFilter, sectorFilter, searchQuery]);
+  }, [enrichedApps, dataMode, statusFilter, sectorFilter, sourceFilter, searchQuery]);
 
   // Executive Dashboard KPIs + Drill-Down Lists
   const kpis = useMemo(() => {
@@ -506,6 +551,14 @@ export default function App() {
   }, [selectedKpiKey, kpis.cards]);
 
   // Handlers
+  const handleLinkChange = (val) => {
+    setQaLink(val);
+    const detected = detectSourceFromInput(qaRawText, val);
+    if (detected) {
+      setQaForm(prev => ({ ...prev, source: detected }));
+    }
+  };
+
   const handleRunSmartExtract = () => {
     const result = extractJobDetails(qaRawText, qaLink);
     setQaNotice(result.warningMsg || '');
@@ -604,7 +657,7 @@ export default function App() {
         media: newApp.source,
         status: 'Selesai',
         result: 'Menunggu',
-        notes: 'Lamaran dicatat ke CareerPulse ATS.'
+        notes: `Lamaran dikirim melalui kanal: ${newApp.source}.`
       },
       ...prev
     ]);
@@ -699,10 +752,10 @@ export default function App() {
   };
 
   const handleExportCSV = () => {
-    const headers = ['Application ID', 'Tipe Data', 'Tanggal Lamaran', 'Perusahaan', 'Jenis', 'Sektor', 'Posisi', 'Lokasi', 'Sistem Kerja', 'Status', 'Tahapan Saat Ini', 'Skor Prioritas', 'Ekspektasi Gaji', 'Gaji Ditawarkan', 'Link'];
+    const headers = ['Application ID', 'Tipe Data', 'Tanggal Lamaran', 'Perusahaan', 'Jenis', 'Sektor', 'Posisi', 'Lokasi', 'Sistem Kerja', 'Kanal Apply', 'Status', 'Tahapan Saat Ini', 'Skor Prioritas', 'Ekspektasi Gaji', 'Gaji Ditawarkan', 'Link'];
     const rows = filteredApps.map(a => [
       a.id, a.dataType, a.appliedDate, `"${a.company}"`, a.companyType, `"${a.sector}"`,
-      `"${a.position}"`, a.location, a.workSystem, a.status, a.currentStage,
+      `"${a.position}"`, a.location, a.workSystem, `"${a.source}"`, a.status, a.currentStage,
       a.priorityScore, a.expectedSalary, a.offeredSalary, a.jobLink
     ]);
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -797,7 +850,7 @@ export default function App() {
             </span>
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Klik kartu statistik mana pun di Dashboard untuk melihat daftar perusahaan & lowongan di dalamnya.
+            Gunakan filter kanal di atas untuk mengelompokkan lamaran dari LinkedIn, JobStreet, Email, maupun portal lainnya.
           </p>
         </div>
       </aside>
@@ -824,17 +877,27 @@ export default function App() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-end">
-            <div className="relative w-full sm:w-64">
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+            <div className="relative w-full sm:w-56">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Cari perusahaan, posisi, lokasi..."
+                placeholder="Cari perusahaan, posisi, kanal..."
                 className="w-full pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
               />
             </div>
+
+            {/* FILTER KANAL LAMARAN (LINKEDIN / JOBSTREET / EMAIL / DLL) */}
+            <select
+              value={sourceFilter}
+              onChange={e => setSourceFilter(e.target.value)}
+              className="text-xs font-semibold bg-sky-50 border border-sky-300 rounded-lg px-2.5 py-2 text-[#1B365D] focus:outline-none focus:border-[#1B365D]"
+            >
+              <option value="Semua">Semua Kanal Apply</option>
+              {SOURCE_OPTIONS.map(src => <option key={src} value={src}>{src}</option>)}
+            </select>
 
             <select
               value={sectorFilter}
@@ -867,9 +930,19 @@ export default function App() {
                   <h2 className="text-xl font-bold text-slate-900">Executive Career Dashboard</h2>
                   <p className="text-xs text-slate-500">Klik kartu statistik di bawah untuk langsung melihat daftar perusahaan, posisi, dan detail progresnya</p>
                 </div>
-                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 text-[#1B365D] border border-blue-200">
-                  Mode Aktif: {dataMode} ({filteredApps.length} Lamaran)
-                </span>
+                <div className="flex items-center gap-2">
+                  {sourceFilter !== 'Semua' && (
+                    <button
+                      onClick={() => setSourceFilter('Semua')}
+                      className="text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 border border-sky-300 flex items-center gap-1"
+                    >
+                      Kanal: {sourceFilter} <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 text-[#1B365D] border border-blue-200">
+                    Mode Aktif: {dataMode} ({filteredApps.length} Lamaran)
+                  </span>
+                </div>
               </div>
 
               {/* 12 INTERACTIVE CLICKABLE KPI CARDS GRID */}
@@ -932,8 +1005,8 @@ export default function App() {
                           <tr className="bg-slate-100 text-slate-700 uppercase tracking-wider text-[11px] border-b border-slate-200">
                             <th className="py-2.5 px-4">Perusahaan</th>
                             <th className="py-2.5 px-4">Posisi</th>
-                            <th className="py-2.5 px-4">Lokasi & Sistem</th>
                             <th className="py-2.5 px-4">Kanal Apply</th>
+                            <th className="py-2.5 px-4">Lokasi & Sistem</th>
                             <th className="py-2.5 px-4">Tahapan Saat Ini</th>
                             <th className="py-2.5 px-4">Status</th>
                             <th className="py-2.5 px-4 text-right">Est. Gaji</th>
@@ -949,8 +1022,12 @@ export default function App() {
                             >
                               <td className="py-3 px-4 font-bold text-slate-900">{app.company}</td>
                               <td className="py-3 px-4 text-slate-700 font-medium">{app.position}</td>
+                              <td className="py-3 px-4">
+                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${getSourceBadge(app.source)}`}>
+                                  {app.source}
+                                </span>
+                              </td>
                               <td className="py-3 px-4 text-slate-600">{app.location} ({app.workSystem})</td>
-                              <td className="py-3 px-4 text-slate-600">{app.source}</td>
                               <td className="py-3 px-4 font-semibold text-[#1B365D]">{app.currentStage}</td>
                               <td className="py-3 px-4">
                                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(app.status)}`}>
@@ -972,15 +1049,16 @@ export default function App() {
                 </div>
               )}
 
-              {/* FUNNEL & STATUS DISTRIBUTION */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* FUNNEL, KANAL APPLY & SECTOR DISTRIBUTION */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                {/* FUNNEL */}
                 <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                       <TrendingUp className="w-4 h-4 text-[#1B365D]" />
-                      Recruitment Conversion Funnel
+                      Conversion Funnel
                     </h3>
-                    <span className="text-xs text-slate-500">Offering Rate: <strong>{kpis.offeringRate}%</strong></span>
+                    <span className="text-xs text-slate-500">Offer: <strong>{kpis.offeringRate}%</strong></span>
                   </div>
                   <div className="space-y-3">
                     {kpis.funnel.map((step, idx) => {
@@ -991,7 +1069,7 @@ export default function App() {
                             <span className="text-slate-700">{step.label}</span>
                             <span className="text-slate-900">{step.count} ({pct}%)</span>
                           </div>
-                          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
                             <div className={`h-full ${step.color} rounded-full transition-all`} style={{ width: `${Math.max(pct, step.count > 0 ? 6 : 0)}%` }} />
                           </div>
                         </div>
@@ -1000,18 +1078,62 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* KLASIFIKASI PER KANAL LAMARAN (LINKEDIN / JOBSTREET / EMAIL / DLL) */}
+                <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-[#1B365D]" />
+                      Sebaran per Kanal Apply
+                    </h3>
+                    <span className="text-[11px] text-slate-400">Klik untuk filter</span>
+                  </div>
+                  {filteredApps.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      Belum ada data kanal lamaran.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {Object.entries(
+                        filteredApps.reduce((acc, a) => {
+                          const src = a.source || 'Lainnya';
+                          acc[src] = (acc[src] || 0) + 1;
+                          return acc;
+                        }, {})
+                      )
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([src, cnt]) => {
+                          const pct = kpis.totalPositions ? Math.round((cnt / kpis.totalPositions) * 100) : 0;
+                          return (
+                            <button
+                              type="button"
+                              key={src}
+                              onClick={() => setSourceFilter(sourceFilter === src ? 'Semua' : src)}
+                              className="w-full flex items-center gap-2.5 text-xs hover:bg-slate-50 p-1 rounded transition text-left"
+                            >
+                              <span className="w-36 truncate font-semibold text-slate-700">{src}</span>
+                              <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div className="h-full bg-sky-600 rounded-full" style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="w-14 text-right font-bold text-slate-800">{cnt} ({pct}%)</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+
                 {/* SECTOR BREAKDOWN */}
                 <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-[#1B365D]" />
-                      Sebaran Lamaran Berdasarkan Sektor Industri
+                      Sebaran per Sektor
                     </h3>
-                    <span className="text-xs text-slate-500">Rata-rata Skor: <strong>{kpis.avgScore}/100</strong></span>
+                    <span className="text-xs text-slate-500">Skor: <strong>{kpis.avgScore}</strong></span>
                   </div>
                   {filteredApps.length === 0 ? (
                     <div className="py-10 text-center text-xs text-slate-400">
-                      Belum ada data lamaran yang dicatat.
+                      Belum ada data sektor industri.
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -1025,12 +1147,12 @@ export default function App() {
                         .map(([sec, cnt]) => {
                           const pct = kpis.totalPositions ? Math.round((cnt / kpis.totalPositions) * 100) : 0;
                           return (
-                            <div key={sec} className="flex items-center gap-3 text-xs">
-                              <span className="w-44 truncate font-medium text-slate-700">{sec}</span>
+                            <div key={sec} className="flex items-center gap-2.5 text-xs">
+                              <span className="w-36 truncate font-medium text-slate-700">{sec}</span>
                               <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
                                 <div className="h-full bg-[#2C5282] rounded-full" style={{ width: `${pct}%` }} />
                               </div>
-                              <span className="w-16 text-right font-bold text-slate-800">{cnt} ({pct}%)</span>
+                              <span className="w-14 text-right font-bold text-slate-800">{cnt} ({pct}%)</span>
                             </div>
                           );
                         })}
@@ -1063,11 +1185,11 @@ export default function App() {
                         <th className="py-3 px-4">Rank</th>
                         <th className="py-3 px-4">Perusahaan</th>
                         <th className="py-3 px-4">Posisi</th>
+                        <th className="py-3 px-4">Kanal Apply</th>
                         <th className="py-3 px-4">Tahapan Saat Ini</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4 text-right">Est. Gaji/Bln</th>
                         <th className="py-3 px-4 text-center">Skor</th>
-                        <th className="py-3 px-4">Kategori</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -1087,6 +1209,11 @@ export default function App() {
                             <td className="py-3 px-4 font-extrabold text-[#1B365D]">#{idx + 1}</td>
                             <td className="py-3 px-4 font-bold text-slate-900">{app.company}</td>
                             <td className="py-3 px-4 text-slate-700">{app.position}</td>
+                            <td className="py-3 px-4">
+                              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${getSourceBadge(app.source)}`}>
+                                {app.source}
+                              </span>
+                            </td>
                             <td className="py-3 px-4 font-medium text-slate-700">{app.currentStage}</td>
                             <td className="py-3 px-4">
                               <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(app.status)}`}>
@@ -1097,11 +1224,6 @@ export default function App() {
                               {formatIDR(app.offeredSalary || app.expectedSalary)}
                             </td>
                             <td className="py-3 px-4 text-center font-extrabold text-sm text-[#1B365D]">{app.priorityScore}</td>
-                            <td className="py-3 px-4">
-                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${app.priorityCat.color}`}>
-                                {app.priorityCat.label}
-                              </span>
-                            </td>
                           </tr>
                         ))
                       )}
@@ -1152,6 +1274,7 @@ export default function App() {
                         <tr className="bg-[#1B365D] text-white uppercase tracking-wider text-[11px]">
                           <th className="py-3 px-3">App ID</th>
                           <th className="py-3 px-3">Perusahaan & Posisi</th>
+                          <th className="py-3 px-3">Kanal Apply</th>
                           <th className="py-3 px-3">Sektor & Lokasi</th>
                           <th className="py-3 px-3">Tahapan Saat Ini</th>
                           <th className="py-3 px-3">Status</th>
@@ -1163,8 +1286,8 @@ export default function App() {
                       <tbody className="divide-y divide-slate-200">
                         {filteredApps.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="py-8 text-center text-slate-400">
-                              Belum ada data lamaran yang tercatat.
+                            <td colSpan={9} className="py-8 text-center text-slate-400">
+                              Belum ada data lamaran yang tercatat untuk filter ini.
                             </td>
                           </tr>
                         ) : (
@@ -1181,6 +1304,11 @@ export default function App() {
                               <td className="py-3 px-3">
                                 <div className="font-bold text-slate-900">{app.company}</div>
                                 <div className="text-slate-600">{app.position}</div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${getSourceBadge(app.source)}`}>
+                                  {app.source}
+                                </span>
                               </td>
                               <td className="py-3 px-3">
                                 <div className="text-slate-700 font-medium">{app.sector}</div>
@@ -1240,7 +1368,9 @@ export default function App() {
                           >
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
                               <span>{app.id}</span>
-                              <span className="font-bold text-[#1B365D]">{app.priorityScore} pts</span>
+                              <span className={`px-1.5 py-0.5 rounded font-sans font-semibold border ${getSourceBadge(app.source)}`}>
+                                {app.source}
+                              </span>
                             </div>
                             <p className="font-bold text-xs text-slate-900 leading-snug">{app.company}</p>
                             <p className="text-[11px] text-slate-600">{app.position}</p>
@@ -1398,7 +1528,7 @@ export default function App() {
                       <div className="flex justify-between items-start">
                         <div>
                           <p className="font-bold text-xs text-slate-900">{app.company}</p>
-                          <p className="text-[11px] text-slate-600">{app.position}</p>
+                          <p className="text-[11px] text-slate-600">{app.position} • <strong>{app.source}</strong></p>
                         </div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">
                           {app.daysSinceUpdate} Hari Pasif
@@ -1707,7 +1837,7 @@ export default function App() {
                   <Sparkles className="w-4 h-4 text-emerald-300" />
                   Quick-Add Lamaran & Smart Qualification Extractor
                 </h3>
-                <p className="text-xs text-slate-300">Copy-paste teks kualifikasi lowongan dari LinkedIn/JobStreet agar diekstrak otomatis</p>
+                <p className="text-xs text-slate-300">Copy-paste teks kualifikasi lowongan dari LinkedIn/JobStreet/Email agar diekstrak otomatis</p>
               </div>
               <button onClick={() => setShowQuickAdd(false)} className="text-slate-300 hover:text-white text-lg font-bold">✕</button>
             </div>
@@ -1732,8 +1862,8 @@ export default function App() {
                   <input
                     type="url"
                     value={qaLink}
-                    onChange={e => setQaLink(e.target.value)}
-                    placeholder="Link lowongan (https://linkedin.com/jobs/...)"
+                    onChange={e => handleLinkChange(e.target.value)}
+                    placeholder="Link lowongan (https://linkedin.com/jobs/... atau JobStreet)"
                     className="flex-1 border border-blue-200 rounded-lg px-3 py-1.5 text-xs bg-white"
                   />
                   <button
@@ -1755,7 +1885,17 @@ export default function App() {
 
               {/* Step 2: Review & Save */}
               <form onSubmit={handleSaveNewApplication} className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Kanal Apply *</label>
+                    <select
+                      value={qaForm.source}
+                      onChange={e => setQaForm({ ...qaForm, source: e.target.value })}
+                      className="w-full border border-sky-300 bg-sky-50/60 text-[#1B365D] rounded-lg p-2 font-bold"
+                    >
+                      {SOURCE_OPTIONS.map(src => <option key={src} value={src}>{src}</option>)}
+                    </select>
+                  </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Tipe Data</label>
                     <select
@@ -1763,7 +1903,7 @@ export default function App() {
                       onChange={e => setQaForm({ ...qaForm, dataType: e.target.value })}
                       className="w-full border border-slate-300 rounded-lg p-2 font-semibold"
                     >
-                      <option value="Aktual">Aktual (Lamaran Nyata)</option>
+                      <option value="Aktual">Aktual (Nyata)</option>
                       <option value="Contoh (Dummy)">Contoh (Dummy)</option>
                     </select>
                   </div>
@@ -1893,7 +2033,7 @@ export default function App() {
           <div className="bg-white w-full max-w-xl h-full shadow-2xl flex flex-col overflow-hidden">
             <div className="bg-[#1B365D] text-white px-6 py-4 flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-mono text-blue-200">{selectedApp.id} • {selectedApp.dataType}</span>
+                <span className="text-[11px] font-mono text-blue-200">{selectedApp.id} • {selectedApp.dataType} • Via {selectedApp.source}</span>
                 <h3 className="font-bold text-base">{selectedApp.company}</h3>
                 <p className="text-xs text-slate-300">{selectedApp.position}</p>
               </div>
@@ -1908,9 +2048,9 @@ export default function App() {
                   <p className="text-[10px] font-semibold text-slate-600">{selectedApp.priorityCat.label}</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <p className="text-slate-400">Status Saat Ini</p>
+                  <p className="text-slate-400">Status & Kanal</p>
                   <p className="font-bold text-slate-900 mt-1">{selectedApp.status}</p>
-                  <p className="text-[10px] text-blue-700 font-semibold">{selectedApp.currentStage}</p>
+                  <p className="text-[10px] text-blue-700 font-semibold">{selectedApp.currentStage} • {selectedApp.source}</p>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                   <p className="text-slate-400">Kompensasi/Bln</p>
